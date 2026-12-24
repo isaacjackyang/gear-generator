@@ -1,0 +1,29 @@
+//! gear-gen: involute gear generator with exact STEP and STL output.
+
+pub mod agent;
+pub mod bevel;
+pub mod brep;
+pub mod bspline;
+pub mod build;
+pub mod calc;
+pub mod carrier;
+pub mod clash;
+pub mod cli;
+pub mod collision;
+pub mod cost;
+pub mod geom;
+pub mod gui;
+pub mod mesh;
+pub mod model;
+pub mod oval;
+pub mod params;
+pub mod profile;
+pub mod rack;
+pub mod render;
+pub mod roller_cam;
+pub mod sizing;
+pub mod step;
+pub mod strain_wave;
+pub mod teeth;
+pub mod turned;
+pub mod worm;

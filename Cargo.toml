@@ -1,0 +1,21 @@
+[package]
+name = "gear-gen"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "Generator for involute gears, racks, worm and bevel gears, planet carriers, roller cams and strain wave gears with GUI, command line and MCP server; writes STEP and STL"
+default-run = "gear-gen"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+eframe = "0.38.1"
+egui_system_font_provider = "0.38.1"
+png = "0.18"
+rfd = "0.18.0"
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+spade = "2.15.1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu", "snapshot"] }
