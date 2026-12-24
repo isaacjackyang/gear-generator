@@ -101,6 +101,8 @@ pub struct App {
     illus: Vec<Vec<Outline>>,
     fmt: Format,
     separate: bool,
+    /// Of a strain wave gear only the flexspline is written, in its round shape.
+    round_flexspline: bool,
     tol_auto: bool,
     tol: f64,
     /// Helix angle set by the user; until then the usual angle of the tooth type is used.
@@ -246,6 +248,7 @@ impl App {
             illus: type_illustrations(),
             fmt: Format::Step,
             separate: false,
+            round_flexspline: false,
             tol_auto: true,
             tol: 0.02,
             helix_edited: None,
@@ -492,12 +495,18 @@ impl App {
         }
     }
 
+    /// The choice stays while another type without a flexspline is shown, but means nothing there.
+    fn only_flexspline(&self) -> bool {
+        self.round_flexspline && self.kind().has_flexspline()
+    }
+
     fn export(&mut self) {
         let (filter, exts): (&str, &[&str]) = match self.fmt {
             Format::Step => ("STEP (AP214)", &["step", "stp"]),
             Format::Stl => ("STL (binary)", &["stl"]),
         };
-        let name = format!("{}.{}", self.kind().key(), self.fmt.ext());
+        let stem = if self.only_flexspline() { "flexspline_round" } else { self.kind().key() };
+        let name = format!("{stem}.{}", self.fmt.ext());
         let Some(path) = rfd::FileDialog::new().set_title("匯出").add_filter(filter, exts).set_file_name(&name).save_file() else {
             return;
         };
@@ -521,9 +530,11 @@ impl App {
     fn write_files(&mut self, model: Arc<Model>, path: PathBuf) {
         self.exporting = true;
         self.set_status(format!("正在匯出 {} …", path.display()), false);
-        let (format, separate) = (self.fmt, self.separate);
+        let (format, separate, only_flexspline) = (self.fmt, self.separate, self.only_flexspline());
         spawn(&self.ctx, &self.tx, move || {
-            let (result, seconds) = timed(|| model.export(&path, format, separate));
+            let (result, seconds) = timed(|| {
+                if only_flexspline { model.export_round_flexspline(&path, format) } else { model.export(&path, format, separate) }
+            });
             Done::Files { result, seconds }
         });
     }

@@ -192,6 +192,14 @@ fn write_file_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> io::Result
     })
 }
 
+/// Writes a file with a single part at the origin.
+fn write_one(path: &Path, format: Format, solid: &Solid, mesh: &SolidMesh, name: &str) -> Result<(), String> {
+    write_file_with(path, |out| match format {
+        Format::Step => write_part(out, solid, name),
+        Format::Stl => write_stl(out, &[(mesh, Placement::default())], name),
+    })
+}
+
 impl Model {
     pub fn pieces(&self) -> Vec<Piece<'_>> {
         fn piece<'a, P>(p: &'a Part<P>, name: impl Into<Cow<'a, str>>, place: Placement) -> Piece<'a> {
@@ -250,10 +258,7 @@ impl Model {
                     let name = format!("{stem}_{name}");
                     (dir.join(format!("{name}.{}", format.ext())), name)
                 };
-                write_file_with(&path, |out| match format {
-                    Format::Step => write_part(out, solid, &name),
-                    Format::Stl => write_stl(out, &[(mesh, Placement::default())], &name),
-                })?;
+                write_one(&path, format, solid, mesh, &name)?;
                 files.push(path);
             }
         } else {
@@ -276,6 +281,17 @@ impl Model {
             files.push(path.to_path_buf());
         }
         Ok(files)
+    }
+
+    /// Export of nothing but the flexspline of a strain wave gear, at the origin and round, as it is made.
+    pub fn export_round_flexspline(&self, path: &Path, format: Format) -> Result<Vec<PathBuf>, String> {
+        if !self.spec.assembly.kind().has_flexspline() {
+            return Err("只有諧波減速組件有柔輪可以單獨輸出 (only strain_wave and strain_wave_lite have a flexspline)".into());
+        }
+        let (solid, mesh) = self.as_made("flexspline")?.ok_or("找不到柔輪 (there is no flexspline)")?;
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("flexspline");
+        write_one(path, format, &solid, &mesh, stem)?;
+        Ok(vec![path.to_path_buf()])
     }
 
     pub fn report(&self) -> Report {

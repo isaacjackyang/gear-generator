@@ -104,15 +104,21 @@ pub fn generate(
     out: &Path,
     format: Option<Format>,
     separate: bool,
+    round_flexspline: bool,
     tolerance: Option<f64>,
 ) -> Result<Value, String> {
+    // before a large model is built for nothing
+    if separate && round_flexspline {
+        return Err("separate 與 round_flexspline 只能選一個 (separate and round_flexspline exclude each other)".into());
+    }
     let format = format.or_else(|| Format::from_path(out)).unwrap_or(Format::Step);
     let mut path = out.to_path_buf();
     if path.extension().is_none() {
         path.set_extension(format.ext());
     }
     let m = Draft::new(spec, tolerance)?.build()?;
-    let files: Vec<String> = m.export(&path, format, separate)?.iter().map(|p| absolute(p)).collect();
+    let files = if round_flexspline { m.export_round_flexspline(&path, format) } else { m.export(&path, format, separate) }?;
+    let files: Vec<String> = files.iter().map(|p| absolute(p)).collect();
     let mut report = m.report();
     report.warnings.extend(format_note(&m.plan, format));
     Ok(json!({ "ok": true, "format": format.ext(), "files": files, "report": rounded(&report) }))
@@ -219,6 +225,10 @@ struct GenArgs {
     /// false (default): one file with all parts in their meshing positions.
     #[serde(default)]
     separate: bool,
+    /// true: write only the flexspline of a strain_wave or strain_wave_lite set, in the round shape in which it is
+    /// made (in an assembly file it is bent by the wave generator). Not together with `separate`.
+    #[serde(default)]
+    round_flexspline: bool,
     /// Mesh chord tolerance for STL in mm (default 1% of the module).
     #[serde(default)]
     tolerance: Option<f64>,
@@ -361,7 +371,7 @@ fn run_tool(name: &str, mut a: Value) -> Option<ToolResult> {
         "gear_example" => data(args(a).map(|a: ExampleArgs| json!(example(a.kind)))),
         "gear_calculate" => data(args(a).and_then(|a: CalcArgs| calculate(&a.spec, None))),
         "gear_generate" => data(
-            args(a).and_then(|a: GenArgs| generate(&a.spec, &agent_path(&a.output_path), a.format, a.separate, a.tolerance)),
+            args(a).and_then(|a: GenArgs| generate(&a.spec, &agent_path(&a.output_path), a.format, a.separate, a.round_flexspline, a.tolerance)),
         ),
         "gear_load_spec" => data(args(a).and_then(|a: LoadArgs| Ok(json!(read_spec(&agent_path(&a.path))?)))),
         "gear_save_spec" => data(args(a).and_then(|a: SaveArgs| {
@@ -715,6 +725,16 @@ mod tests {
         assert_eq!(named(&r, "flexspline")["shoulder_bearing"], "6806");
         assert_eq!(r["structuredContent"]["report"]["meshes"][0]["bearing_distance"], 32.7, "{r}");
         assert!(r["structuredContent"]["report"]["notes"].to_string().contains("standard deep groove ball bearings 6000"), "{r}");
+
+        // the round flexspline alone, and not together with the other parts
+        let dir = std::env::temp_dir().join("gear-gen-round-flexspline-test");
+        let mut args = json!({ "spec": spec, "output_path": dir.join("flex.stl"), "round_flexspline": true });
+        let r = call("gear_generate", args.clone());
+        assert_eq!(r["structuredContent"]["files"].as_array().map(Vec::len), Some(1), "{r}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        args["separate"] = true.into();
+        let r = call("gear_generate", args);
+        assert!(r["isError"] == true && r.to_string().contains("exclude each other") && !dir.exists(), "{r}");
 
         // both sides can be looked at, and nothing that does not exist is accepted
         let r = call("gear_render", json!({ "spec": spec, "view": "iso_back" }));

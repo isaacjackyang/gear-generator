@@ -454,6 +454,10 @@ impl AssemblyKind {
             AssemblyKind::StrainWaveLite => "諧波減速 Lite 組件",
         }
     }
+    /// Is it a strain wave gear, one of whose parts gets bent?
+    pub fn has_flexspline(self) -> bool {
+        matches!(self, AssemblyKind::StrainWave | AssemblyKind::StrainWaveLite)
+    }
     /// Name for a narrow place.
     pub fn short_zh(self) -> &'static str {
         match self {

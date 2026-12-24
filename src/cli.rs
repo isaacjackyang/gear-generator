@@ -58,6 +58,9 @@ enum Cmd {
         /// Write one file per part instead of one assembly file
         #[arg(long)]
         separate: bool,
+        /// Write only the flexspline of a strain wave gear, round as it is made, not bent by the wave generator
+        #[arg(long, conflicts_with = "separate")]
+        round_flexspline: bool,
         /// STL chord tolerance in mm (default: 1% of the module)
         #[arg(long)]
         tolerance: Option<f64>,
@@ -139,8 +142,8 @@ pub fn main() -> ExitCode {
         ),
         Some(Cmd::Schema) => print_result(Ok(agent::schema_of::<GearSpec>())),
         Some(Cmd::Info { spec }) => print_result(agent::load_spec(&spec).and_then(|s| agent::calculate(&s, None))),
-        Some(Cmd::Generate { spec, out, format, separate, tolerance }) => print_result(
-            agent::load_spec(&spec).and_then(|s| agent::generate(&s, &out, format, separate, tolerance)),
+        Some(Cmd::Generate { spec, out, format, separate, round_flexspline, tolerance }) => print_result(
+            agent::load_spec(&spec).and_then(|s| agent::generate(&s, &out, format, separate, round_flexspline, tolerance)),
         ),
         Some(Cmd::Render { spec, out, view, width, height }) => print_result(
             agent::load_spec(&spec)

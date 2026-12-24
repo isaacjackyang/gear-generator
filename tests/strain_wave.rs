@@ -552,12 +552,35 @@ fn files_have_every_part_in_its_place() {
         let (lo, hi) = m.parts[0].mesh.bbox();
         let far = oval(&m.plan).at(g.ra, 0.0).x;
         assert!((hi.x - far).abs() < 0.005 && lo.x < -far + 0.01 && hi.y < g.ra - 0.3 * g.mn, "{lo:?} {hi:?} {far}");
+        // the round one can also be had alone, the very same as among the separate files
+        for format in [Format::Step, Format::Stl] {
+            let name = format!("one_flexspline.{}", format.ext());
+            let among = std::fs::read(&export(&format!("one.{}", format.ext()), format, true)[0]).unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            let alone = m.export_round_flexspline(&dir.join(&name), format).unwrap();
+            assert_eq!(alone, [dir.join(&name)]);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+            let alone = std::fs::read(&alone[0]).unwrap();
+            // the header of a STEP file may contain the time
+            let data = |b: &[u8]| match format {
+                Format::Step => String::from_utf8_lossy(b).split_once("DATA;").unwrap().1.as_bytes().to_vec(),
+                Format::Stl => b.to_vec(),
+            };
+            assert!(data(&alone) == data(&among), "{kind:?} {format:?}");
+        }
         // which does not change its volume
         let made = m.as_made("flexspline").unwrap().unwrap();
         let q = made.1.volume() / m.parts[0].mesh.volume();
         assert!((q - 1.0).abs() < 1e-3, "{q}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn only_strain_wave_gears_have_a_flexspline_to_export() {
+    let file = std::env::temp_dir().join(format!("gear-gen-no-flexspline-{}.step", std::process::id()));
+    let e = build_model(&example(AssemblyKind::Pair), None).unwrap().export_round_flexspline(&file, Format::Step).unwrap_err();
+    assert!(e.contains("have a flexspline") && !file.exists(), "{e}");
 }
 
 #[test]

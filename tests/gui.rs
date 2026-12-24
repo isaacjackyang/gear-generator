@@ -1491,7 +1491,20 @@ fn exports_both_formats() {
     h.state_mut().export_to(&dir.join("cam.step"));
     settle(&mut h);
     h.get_by_label_contains("已匯出 3 個檔案");
+    // of a strain wave gear the round flexspline alone
+    let label = "只輸出柔輪（正圓，未變形）";
+    for kind in [AssemblyKind::StrainWave, AssemblyKind::StrainWaveLite] {
+        let mut h = open([1480.0, 920.0], Some(example(kind)));
+        click(&mut h, label);
+        let file = dir.join(format!("{}.step", kind.key()));
+        h.state_mut().export_to(&file);
+        settle(&mut h);
+        h.get_by_label_contains("已匯出 1 個檔案");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!((text.matches("MANIFOLD_SOLID_BREP").count(), text.contains("NEXT_ASSEMBLY_USAGE")), (1, false));
+    }
     let mut h = open([1480.0, 920.0], Some(example(AssemblyKind::Pair)));
+    assert!(h.query_by_label(label).is_none());
     let step = dir.join("pair.step");
     h.state_mut().export_to(&step);
     settle(&mut h);

@@ -109,7 +109,7 @@ fn agents_get_the_dimensions_of_gears_that_cannot_be_built() {
     assert!(part.get("volume_mm3").is_none() && part.get("faces").is_none());
     assert!(r["report"]["notes"].to_string().contains("程式本身不限制齒數與大小"), "{r}");
     let file = std::env::temp_dir().join("gear-gen-too-large.step");
-    let e = generate(spec, &file, None, false, None).unwrap_err();
+    let e = generate(spec, &file, None, false, false, None).unwrap_err();
     assert!(e.contains("尺寸已算好"), "{e}");
     assert!(!file.exists());
     let e = picture(spec, View::Iso, (64, 48), None).unwrap_err();

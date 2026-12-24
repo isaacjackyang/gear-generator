@@ -565,10 +565,15 @@ impl App {
             ui.radio_value(&mut self.fmt, Format::Step, "STEP (.step / .stp)").on_hover_text("精確曲面實體，給 CAD 使用");
             ui.radio_value(&mut self.fmt, Format::Stl, "STL (.stl)").on_hover_text("三角網格，給 3D 列印使用");
             if self.kind() != AssemblyKind::Single {
-                ui.checkbox(&mut self.separate, "各零件分開存檔")
+                let possible = !self.only_flexspline();
+                ui.add_enabled(possible, egui::Checkbox::new(&mut self.separate, "各零件分開存檔"))
                     .on_hover_text("不勾選：依組裝位置存成一個檔案\n勾選：每種零件各存一個檔案 (相同的行星輪、滾子只存一個)");
             }
         });
+        if self.kind().has_flexspline() {
+            ui.checkbox(&mut self.round_flexspline, "只輸出柔輪（正圓，未變形）")
+                .on_hover_text("只存柔輪一個檔案，是加工或列印用的正圓形狀\n組合檔裡的柔輪是被波產生器撐開後的形狀");
+        }
         if self.fmt == Format::Stl {
             ui.horizontal(|ui| {
                 let l = ui.label("網格精度");
