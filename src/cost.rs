@@ -8,7 +8,8 @@ use crate::brep::*;
 use crate::build::{faces, mesh_cells};
 use crate::calc::{Features, Kind, PartPlan, Plan};
 use crate::geom::tolerance_at;
-use crate::params::Side;
+use crate::mesh::count_between;
+use crate::params::{limits, Side, SpokePosition};
 use crate::rack::Bar;
 use crate::step;
 use crate::strain_wave::{fit_of, BearingPart};
@@ -72,6 +73,21 @@ fn shortened(pp: &PartPlan, width: f64) -> PartPlan {
     short.gear.face_width = width;
     if let Kind::Cam(c) = &mut short.gear.kind {
         c.length = width;
+    }
+    if let Features::External { spokes, .. } = &mut short.features {
+        // their faces only depend on the sides on which they lie deeper than the gear, unless they are impossible
+        let least = limits::MIN_STEP;
+        let rest = pp.gear.face_width - spokes.thickness;
+        if spokes.thickness >= least && rest >= 2.0 * least && 2.0 * spokes.offset.abs() <= rest {
+            spokes.thickness = 0.5 * width;
+            if spokes.position == SpokePosition::Offset {
+                spokes.position = match 0.5 * rest - spokes.offset.abs() {
+                    side if side >= least => SpokePosition::Center,
+                    _ if spokes.offset < 0.0 => SpokePosition::Left,
+                    _ => SpokePosition::Right,
+                };
+            }
+        }
     }
     if let Features::External { bore, hubs, shafts, .. } = &mut short.features
         && bore.depth > 0.0
@@ -224,7 +240,10 @@ impl Cost {
                 }
                 FaceMesh::Done(t) => (t.tris.len(), points(t.pts.len())),
                 // the triangulation needs more memory than its result
-                FaceMesh::Planar | FaceMesh::Cyl { .. } => (border, 400.0 * border as f64),
+                FaceMesh::Planar | FaceMesh::Cyl { .. } => {
+                    let more = count_between(s, f);
+                    (border + 2 * more, 400.0 * (border + more) as f64)
+                }
             };
             let surface = match &f.surface {
                 Surface::BSpline(b) => {

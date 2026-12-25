@@ -7,6 +7,7 @@ use crate::geom::*;
 use crate::params::*;
 use crate::profile::*;
 use crate::rack::build_rack;
+use crate::spokes::SpokePlan;
 use crate::strain_wave::{build_generator, fit_of};
 use crate::teeth::{build_teeth, cells, check_chamfer};
 use crate::turned::*;
@@ -33,6 +34,7 @@ struct Layout {
     stacks: [Stack; 2],
     hole: Option<Hole>,
     screws: Vec<ScrewRow>,
+    spokes: Option<SpokePlan>,
     /// Directions of the set screws.
     phis: Vec<f64>,
     /// Where all round rings are divided, away from the holes.
@@ -63,7 +65,7 @@ fn check_part(pp: &PartPlan, msg: &mut Messages) -> Result<Option<Layout>, Strin
                 .map_err(|_| explain(format!("外徑 {} mm 太小，至少需 {min} mm (ring.outer_diameter must be at least {min})", 2.0 * outer_radius)))?;
             Ok(None)
         }
-        Features::External { bore, hubs, shafts, set_screw } => {
+        Features::External { bore, hubs, shafts, set_screw, .. } => {
             check_external(pp, bore, hubs, shafts, set_screw, msg).map(Some).map_err(explain)
         }
         Features::Rack(_) | Features::Cup(_) => Ok(None),
@@ -278,6 +280,10 @@ fn check_external(
     let teeth = Section { zh: zh.into(), en: en.into(), r, z: [0.0, g.length()] };
     let sections: Vec<&Section> = stacks[0].sections.iter().rev().chain([&teeth]).chain(&stacks[1].sections).collect();
     let hole = Hole::checked(bore, "bore", &sections, wall)?;
+    let spokes = SpokePlan::of(pp)?;
+    if let Some(spokes) = &spokes {
+        spokes.note(g, &pp.role, msg);
+    }
 
     // ---- set screws
     let rs = 0.5 * set_screw.diameter;
@@ -362,7 +368,7 @@ fn check_external(
         }
         alpha = best.1;
     }
-    Ok(Layout { stacks, hole, screws, phis, alpha })
+    Ok(Layout { stacks, hole, screws, spokes, phis, alpha })
 }
 
 /// Everything but the teeth. `outlines`: what they leave of the end faces, first the outer edge and
@@ -385,7 +391,8 @@ fn build_external(s: &mut Solid, face_width: f64, outlines: [Vec<Vec<OEdge>>; 2]
     }
 
     // the end faces with hubs and shafts
-    for ((stack, mut loops), z) in layout.stacks.iter().zip(outlines).zip([0.0, face_width]) {
+    let mut faces = [Vec::new(), Vec::new()];
+    for (((stack, mut loops), z), face) in layout.stacks.iter().zip(outlines).zip([0.0, face_width]).zip(&mut faces) {
         let drilled = |section: &Section| {
             let mut holes = Holes::default();
             for h in screws.iter().filter(|h| h.z > section.z[0] && h.z < section.z[1]) {
@@ -397,7 +404,16 @@ fn build_external(s: &mut Solid, face_width: f64, outlines: [Vec<Vec<OEdge>>; 2]
             Some(first) => loops.push(first),
             None => loops.extend(openings_at(&openings, z)),
         }
-        flat(s, z, stack.side == Side::Right, loops);
+        *face = loops;
+    }
+    let faces = match &layout.spokes {
+        Some(spokes) => spokes.build(s, [0.0, face_width], faces, tol),
+        None => faces.map(|loops| vec![loops]),
+    };
+    for ((faces, z), up) in faces.into_iter().zip([0.0, face_width]).zip([false, true]) {
+        for loops in faces {
+            flat(s, z, up, loops);
+        }
     }
     if let Some(bore) = bore {
         bore.build(s, screws.into_iter().map(|h| (h.phi, h.flat, h.bore_loop)).collect(), alpha, tol);

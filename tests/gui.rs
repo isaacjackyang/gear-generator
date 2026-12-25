@@ -585,6 +585,60 @@ fn shaft_options_can_be_switched() {
 }
 
 #[test]
+fn external_gears_can_get_spokes() {
+    let mut h = open([1480.0, 920.0], None);
+    assert!(h.query_by_label("輪輻數量 Na").is_none());
+    enter(&mut h, "齒數 z", 48.0);
+    click(&mut h, "輪輻");
+    assert_eq!(gear(&h).spokes, Spokes { enabled: true, ..Default::default() });
+    enter(&mut h, "輪輻數量 Na", 6.0);
+    for (label, value) in [("輪轂直徑 Dn", 30.0), ("輪緣厚度 E", 5.0), ("輪輻寬度 Wa", 8.0), ("輪輻厚度 Ta", 4.0), ("輪輻圓角 R", 2.0)] {
+        // the field begins with the dimension that was chosen automatically
+        click(&mut h, &format!("{label} 自動"));
+        enter(&mut h, label, value);
+        assert_eq!(h.state().error(), None, "{label}");
+    }
+    let own = Spokes { enabled: true, count: 6, width: 8.0, thickness: 4.0, hub_diameter: 30.0, rim_thickness: 5.0, fillet: 2.0, ..Default::default() };
+    assert_eq!(gear(&h).spokes, own);
+    // thinner ones can be flush with a face or lie at a distance from the middle
+    for (label, position) in [("貼上面", SpokePosition::Right), ("貼下面", SpokePosition::Left), ("置中", SpokePosition::Center)] {
+        click(&mut h, label);
+        assert_eq!(gear(&h).spokes, Spokes { position, ..own.clone() });
+        assert!(h.query_by_label("偏移距離 Oa").is_none());
+    }
+    click(&mut h, "偏移");
+    enter(&mut h, "偏移距離 Oa", -1.5);
+    assert_eq!((h.state().error(), gear(&h).spokes), (None, Spokes { position: SpokePosition::Offset, offset: -1.5, ..own.clone() }));
+    enter(&mut h, "偏移距離 Oa", 0.0);
+    click(&mut h, "置中");
+    // but not those that are as thick as the gear
+    click(&mut h, "輪輻厚度 Ta 自動");
+    assert!(h.query_by_label("置中").is_none());
+    click(&mut h, "輪輻厚度 Ta 自動");
+    enter(&mut h, "輪輻厚度 Ta", 4.0);
+    // they are also in the legend
+    for text in ["輪輻寬度", "輪輻厚度", "輪轂直徑", "輪緣厚度 (齒根到輪輻)", "輪輻圓角"] {
+        h.get_by_label(text);
+    }
+    click(&mut h, "輪輻寬度 Wa 自動");
+    assert_eq!(gear(&h).spokes, Spokes { width: 0.0, ..own.clone() });
+    // what is impossible is explained
+    enter(&mut h, "輪轂直徑 Dn", 10.0);
+    assert!(h.state().error().unwrap().contains("spokes.hub_diameter"));
+    enter(&mut h, "輪轂直徑 Dn", 30.0);
+    click(&mut h, "輪輻");
+    assert!(!gear(&h).spokes.enabled && h.query_by_label("輪輻數量 Na").is_none());
+
+    // both gears of a set, but no worm wheels
+    let mut h = open_kind(AssemblyKind::Pair);
+    click(&mut h, "大齒輪 (從動)");
+    click(&mut h, "輪輻");
+    let Assembly::Pair { pinion, gear, .. } = &h.state().spec().assembly else { panic!() };
+    assert_eq!([pinion.spokes.enabled, gear.spokes.enabled], [false, true]);
+    assert!(open_kind(AssemblyKind::Worm).query_by_label("輪輻").is_none());
+}
+
+#[test]
 fn each_end_face_can_get_a_chamfer() {
     let chamfer = |left, right, size, edges| Chamfer { left, right, size, edges };
     let mut h = open([1480.0, 920.0], None);

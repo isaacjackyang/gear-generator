@@ -256,19 +256,24 @@ fn edges_lie_on_their_faces_in_large_gears_too() {
     let dir = std::env::temp_dir().join(format!("gear-gen-large-files-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let found: Vec<String> = std::thread::scope(|s| {
-        // as the examples are, and with twisted teeth
-        let sets = AssemblyKind::ALL.into_iter().flat_map(|kind| [None, Some(false), Some(true)].map(|twist| (kind, twist)));
+        // as the examples are, with twisted teeth, and with spokes as thick as the gear and thinner
+        let sets = AssemblyKind::ALL.into_iter().flat_map(|kind| [None, Some(false), Some(true)].map(|twist| (kind, twist, None)));
+        let sets = sets.chain([(0.0, SpokePosition::Center), (4.0, SpokePosition::Center), (4.0, SpokePosition::Left), (4.0, SpokePosition::Right)].map(|spokes| (AssemblyKind::Single, None, Some(spokes))));
         let all: Vec<_> = sets
-            .map(|(kind, twist)| {
+            .map(|(kind, twist, spokes)| {
                 let dir = &dir;
                 s.spawn(move || {
-                    let mut spec = serde_json::to_value(example(kind)).unwrap();
+                    let mut spec = example(kind);
+                    if let (Assembly::Single { gear }, Some((thickness, position))) = (&mut spec.assembly, spokes) {
+                        gear.spokes = Spokes { enabled: true, thickness, position, ..Default::default() };
+                    }
+                    let mut spec = serde_json::to_value(spec).unwrap();
                     enlarge(&mut spec, 20.0);
                     let mut spec: GearSpec = serde_json::from_value(spec).unwrap();
                     if let Some(herringbone) = twist {
                         (spec.common.helix_angle, spec.common.herringbone) = (25.0, herringbone);
                     }
-                    let name = format!("{} {twist:?}", kind.key());
+                    let name = format!("{} {twist:?} {spokes:?}", kind.key());
                     let m = build_model(&spec, Some(5.0)).unwrap_or_else(|e| panic!("{name}: {e}"));
                     let path = dir.join(format!("{name}.step"));
                     m.export(&path, Format::Step, false).unwrap();

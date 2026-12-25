@@ -42,6 +42,7 @@ pub mod limits {
     /// Diameter of the rollers of a roller cam [mm].
     pub const ROLLER_DIAMETER: RangeInclusive<f64> = 0.3..=MAX_LENGTH;
     pub const BOLTS: RangeInclusive<u32> = 1..=1000;
+    pub const SPOKES: RangeInclusive<u32> = 2..=100;
     /// Teeth of a flexspline.
     pub const FLEX_TEETH: RangeInclusive<u32> = 10..=MAX_TEETH;
     /// Height of the teeth of a strain wave gear above their pitch circles, in modules.
@@ -663,6 +664,69 @@ impl Chamfer {
     }
 }
 
+/// Where spokes that are thinner than the gear lie along its axis.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SpokePosition {
+    /// Flush with the left face of the gear (z = 0, below if the gear lies flat).
+    Left,
+    /// Equally deep on both sides.
+    #[default]
+    Center,
+    /// Flush with the right face of the gear (z = face_width, above if the gear lies flat).
+    Right,
+    /// At the distance `offset` from the middle.
+    Offset,
+}
+
+/// Spokes between the middle of an external gear and the rim with its teeth, instead of a full disc. All dimensions that
+/// are 0 are chosen automatically.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Spokes {
+    pub enabled: bool,
+    /// Number of spokes.
+    #[schemars(range(min = *limits::SPOKES.start(), max = *limits::SPOKES.end()))]
+    pub count: u32,
+    /// Width of a spoke, across it and square to the axis [mm]. 0 = automatic.
+    #[schemars(range(min = 0))]
+    pub width: f64,
+    /// Thickness of the spokes along the axis [mm]. 0 = as thick as the gear.
+    #[schemars(range(min = 0))]
+    pub thickness: f64,
+    /// Where spokes that are thinner than the gear lie along its axis.
+    pub position: SpokePosition,
+    /// Distance from the middle of the face width to the middle of the spokes [mm], positive towards the right face (+Z).
+    /// Only used if position is `offset`, at most (face width - thickness) / 2.
+    pub offset: f64,
+    /// Diameter of the solid middle, from which the spokes start [mm]. It has to be larger than the hubs, the shafts and
+    /// the bore. 0 = automatic.
+    #[schemars(range(min = 0))]
+    pub hub_diameter: f64,
+    /// Thickness of the rim from the root circle of the teeth inwards [mm]. 0 = automatic (3 modules if there is room).
+    #[schemars(range(min = 0))]
+    pub rim_thickness: f64,
+    /// Radius of the fillets at both ends of the spokes [mm]. 0 = automatic.
+    #[schemars(range(min = 0))]
+    pub fillet: f64,
+}
+
+impl Default for Spokes {
+    fn default() -> Self {
+        Spokes {
+            enabled: false,
+            count: 5,
+            width: 0.0,
+            thickness: 0.0,
+            position: SpokePosition::default(),
+            offset: 0.0,
+            hub_diameter: 0.0,
+            rim_thickness: 0.0,
+            fillet: 0.0,
+        }
+    }
+}
+
 /// Options of one external gear.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -690,6 +754,8 @@ pub struct GearPart {
     /// The same on the right side.
     pub shaft_right: Vec<ShaftStep>,
     pub set_screw: SetScrew,
+    /// Spokes instead of a full disc between the middle and the teeth.
+    pub spokes: Spokes,
 }
 
 impl Default for GearPart {
@@ -705,6 +771,7 @@ impl Default for GearPart {
             shaft_left: Vec::new(),
             shaft_right: Vec::new(),
             set_screw: SetScrew::default(),
+            spokes: Spokes::default(),
         }
     }
 }
@@ -926,6 +993,7 @@ impl WormPart {
             shaft_left: self.shaft_left.clone(),
             shaft_right: self.shaft_right.clone(),
             set_screw: self.set_screw.clone(),
+            spokes: Spokes::default(),
         }
     }
 
@@ -1013,6 +1081,7 @@ impl WheelPart {
             shaft_left: self.shaft_left.clone(),
             shaft_right: self.shaft_right.clone(),
             set_screw: self.set_screw.clone(),
+            spokes: Spokes::default(),
         }
     }
 
@@ -1079,6 +1148,7 @@ impl BevelPart {
             shaft_left: self.shaft_left.clone(),
             shaft_right: self.shaft_right.clone(),
             set_screw: self.set_screw.clone(),
+            spokes: Spokes::default(),
         }
     }
 
@@ -1161,6 +1231,7 @@ impl CamPart {
             shaft_left: self.shaft_left.clone(),
             shaft_right: self.shaft_right.clone(),
             set_screw: self.set_screw.clone(),
+            spokes: Spokes::default(),
         }
     }
 

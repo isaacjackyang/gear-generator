@@ -22,6 +22,7 @@ pub mod rack;
 pub mod render;
 pub mod roller_cam;
 pub mod sizing;
+pub mod spokes;
 pub mod step;
 pub mod strain_wave;
 pub mod teeth;

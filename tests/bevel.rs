@@ -66,7 +66,7 @@ fn volume(m: &Model, name: &str) -> f64 {
     let area = g.z as f64 * line.windows(2).map(|w| 0.5 * w[0].cross(w[1]).z).sum::<f64>();
     let cone = b.distance * area * (1.0 - b.toe.powi(3)) / (3.0 * b.pitch.cos());
     let teeth = cone - PI * b.pitch.tan() / 3.0 * (b.flat[0].powi(3) - b.flat[1].powi(3));
-    let gear_gen::calc::Features::External { bore, hubs, shafts, set_screw } = &part.features else { unreachable!() };
+    let gear_gen::calc::Features::External { bore, hubs, shafts, set_screw, .. } = &part.features else { unreachable!() };
     let disk = |d: f64| PI / 4.0 * d * d;
     let (mut added, mut length) = (0.0, b.length);
     for (hub, shaft) in hubs.iter().zip(shafts) {

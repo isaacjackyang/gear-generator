@@ -179,6 +179,8 @@ fn varied() -> Vec<(String, GearSpec)> {
                         gear.teeth = 131;
                         gear.shaft_right = vec![ShaftStep { diameter: 30.0, length: 4.0 }, ShaftStep::default()];
                         gear.bore.size = 5.0;
+                        let position = [SpokePosition::Center, SpokePosition::Left, SpokePosition::Offset][j];
+                        gear.spokes = Spokes { enabled: i > 0, count: 3 + j as u32, thickness: [0.0, 0.0, 3.0][i], position, offset: 1.0, ..Default::default() };
                     }
                     Assembly::Pair { pinion, gear, .. } => (pinion.chamfer, gear.teeth) = (chamfer, 97),
                     Assembly::Internal { ring, .. } => (ring.chamfer, ring.teeth) = (chamfer, 90),
@@ -224,7 +226,10 @@ fn varied() -> Vec<(String, GearSpec)> {
     // a long gear whose teeth wind around it several times
     let mut long = example(AssemblyKind::Single);
     (long.common.face_width, long.common.helix_angle) = (400.0, 45.0);
-    out.push(("long".into(), long));
+    out.push(("long".into(), long.clone()));
+    let Assembly::Single { gear } = &mut long.assembly else { unreachable!() };
+    (gear.teeth, gear.spokes) = (40, Spokes { enabled: true, thickness: 0.02, ..Default::default() });
+    out.push(("long with thin spokes".into(), long));
     // racks that are so wide that most of their oblique teeth end at the ends of the bar
     for (i, (teeth, width, herringbone, edges)) in
         [(16, 1500.0, false, ChamferEdges::Profile), (60, 1100.0, true, ChamferEdges::Tip), (3, 900.0, false, ChamferEdges::Tip)].into_iter().enumerate()

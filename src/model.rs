@@ -11,6 +11,7 @@ use crate::mesh::{mesh_solid, write_stl, SolidMesh};
 use crate::params::*;
 use crate::turned::HoleCircle;
 use crate::roller_cam::{Cam, Disc, RollerSet};
+use crate::spokes::SpokePlan;
 use crate::step::{write_assembly, write_part, Component};
 use crate::strain_wave::{fit_of, standard_name, unbent, Arm, Bearing, BearingPart, CircularTeeth, Cup, FlexTeeth};
 use serde::Serialize;
@@ -414,6 +415,8 @@ pub enum Size {
         /// of rings and of throated worm wheels
         #[serde(skip_serializing_if = "Option::is_none")]
         outer_diameter: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spokes: Option<SpokeReport>,
     },
     Worm {
         pitch_diameter: f64,
@@ -624,6 +627,33 @@ impl BoltReport {
     }
 }
 
+/// The spokes of a gear, with the dimensions that were chosen automatically.
+#[derive(Clone, Debug, Serialize)]
+pub struct SpokeReport {
+    pub count: u32,
+    pub width: f64,
+    pub thickness: f64,
+    /// from the middle of the face width to that of the spokes, positive towards the right face
+    pub offset: f64,
+    pub hub_diameter: f64,
+    pub rim_thickness: f64,
+    pub fillet: f64,
+}
+
+impl SpokeReport {
+    fn new(s: &SpokePlan, face_width: f64) -> SpokeReport {
+        SpokeReport {
+            count: s.count,
+            width: s.width,
+            thickness: s.thickness(),
+            offset: s.offset(face_width),
+            hub_diameter: 2.0 * s.inner,
+            rim_thickness: s.rim,
+            fillet: s.fillet,
+        }
+    }
+}
+
 impl Size {
     fn of(p: &PartPlan) -> (&'static str, Size) {
         let g = &p.gear;
@@ -698,6 +728,7 @@ impl Size {
             tip_diameter: 2.0 * g.ra,
             root_diameter: 2.0 * g.rf,
             outer_diameter,
+            spokes: SpokePlan::of(p).ok().flatten().map(|s| SpokeReport::new(&s, g.face_width)),
         };
         let kind = match g.kind {
             Kind::Wheel(_) => "worm_wheel",

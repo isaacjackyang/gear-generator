@@ -11,6 +11,7 @@ use crate::geom::fixed;
 use crate::params::*;
 use crate::rack::{Bar, Step};
 use crate::render::part_color;
+use crate::spokes::SpokePlan;
 use crate::turned::stacks;
 use crate::worm::thread_line;
 use eframe::egui::{self, vec2, Color32, Painter, Rect, RichText, Sense, Ui};
@@ -96,6 +97,7 @@ pub(super) fn body_dims(g: &GearPart, r: f64, b: f64) -> SectionDims {
         bore: bore(&g.bore),
         screw: (g.set_screw.enabled && g.bore.enabled).then_some((size(g.set_screw.diameter), g.set_screw.side)),
         chamfer: g.chamfer.clone(),
+        spokes: None,
     }
 }
 
@@ -103,6 +105,7 @@ pub(super) fn body_dims(g: &GearPart, r: f64, b: f64) -> SectionDims {
 /// the drawing then uses the nominal tooth height.
 fn section_dims(c: &Common, part: &Part, calc: Option<&PartPlan>) -> SectionDims {
     let m = c.module;
+    let spokes = calc.and_then(|p| SpokePlan::of(p).ok().flatten());
     let calc = calc.map(|p| (&p.gear, p.place.rot));
     let side = if let Part::Ring { .. } = part { -1.0 } else { 1.0 };
     // about what it would look like, if something is wrong
@@ -118,7 +121,7 @@ fn section_dims(c: &Common, part: &Part, calc: Option<&PartPlan>) -> SectionDims
     let (r, ra, rf, b) = calc.map_or((r, r + side * m, r - side * 1.25 * m, width), |(g, _)| (g.r, g.ra, g.rf, g.face_width));
     let plain = GearPart { hub_left: Hub { enabled: false, ..Hub::default() }, hub_right: Hub { enabled: false, ..Hub::default() }, ..GearPart::default() };
     let mut d = body_dims(part.body().as_deref().unwrap_or(&plain), r, b);
-    (d.ra, d.rf) = (size(ra), size(rf));
+    (d.ra, d.rf, d.spokes) = (size(ra), size(rf), spokes);
     if let Part::Ring { ring, .. } = part {
         d.ring = true;
         d.ring_outer = if ring.outer_diameter > 0.0 { ring.outer_diameter / 2.0 } else { rf + 3.0 * m };
@@ -306,7 +309,7 @@ impl App {
         } else {
             let d = section_dims(c, &part, planned);
             let height = drawing_height(&d.bore, if let Teeth::Conical(_) = d.teeth { 252.0 } else { 208.0 });
-            let syms = ["b", "L", "d", "L1", "D1", "L2", "D2", "Do", "De", "da", "T", "B", "Bh", "s", "C"];
+            let syms = ["b", "L", "d", "L1", "D1", "L2", "D2", "Do", "De", "da", "T", "B", "Bh", "s", "C", "Dn", "E", "Ta", "Oa"];
             draw(ui, height, &syms, &|pen, r| paint_section(pen, r, &d, color));
             // numbers of teeth that are still to be found are unknown while there is an error
             let automatic = self.spec.assembly.sizing().is_some_and(|s| s.mode == SizingMode::CenterDistance && !s.keep_teeth);
@@ -351,7 +354,7 @@ impl App {
             heading(ui, "端面圖 (由左側看)", label);
             let screw = !o.screws.is_empty();
             // leave room for the arrow when the set-screw leader reaches beyond the teeth
-            draw(ui, 168.0, &[], &|pen, r| paint_end_view(pen, r.shrink2(vec2(8.0, if screw { 14.0 } else { 6.0 })), &o.local()));
+            draw(ui, 168.0, &["Na", "Wa", "R"], &|pen, r| paint_end_view(pen, r.shrink2(vec2(8.0, if screw { 14.0 } else { 6.0 })), &o.local()));
         }
 
         let bevel = matches!(part, Part::Bevel(_));
@@ -491,6 +494,22 @@ fn gear_rows(d: &SectionDims, part: &Part, calc: Option<&GearGeom>, teeth: Optio
     rows.extend(bore_rows(&d.bore, "心軸孔"));
     if let Some((s, _)) = d.screw {
         rows.push(row("s", "徑向止付螺絲孔徑", mm(s)));
+    }
+    if let Some(s) = &d.spokes {
+        rows.push(row("Na", "輪輻數量", s.count.to_string()));
+        rows.push(row("Wa", "輪輻寬度", mm(s.width)));
+        rows.push(row("Ta", "輪輻厚度", mm(s.thickness())));
+        let offset = s.offset(d.b);
+        match s.recessed {
+            [false, false] => {}
+            [true, false] => rows.push(row("Oa", "輪輻位置", format!("貼上面 (右)，偏移 {}", mm(offset)))),
+            [false, true] => rows.push(row("Oa", "輪輻位置", format!("貼下面 (左)，偏移 {}", mm(offset)))),
+            _ if offset.abs() < 1e-6 => rows.push(row("Oa", "輪輻位置", "置中")),
+            _ => rows.push(row("Oa", "輪輻位置", format!("偏移 {}", mm(offset)))),
+        }
+        rows.push(row("Dn", "輪轂直徑", mm(2.0 * s.inner)));
+        rows.push(row("E", "輪緣厚度 (齒根到輪輻)", mm(s.rim)));
+        rows.push(row("R", "輪輻圓角", mm(s.fillet)));
     }
     rows.extend(chamfer_row(&d.chamfer));
     rows

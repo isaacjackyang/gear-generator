@@ -11,6 +11,7 @@ use gear_gen::params::*;
 use gear_gen::profile::{chamfer_outline, profile, tooth_line, Profile};
 use gear_gen::rack::Bar;
 use gear_gen::roller_cam::Cam;
+use gear_gen::spokes::SpokePlan;
 use gear_gen::strain_wave::{unbent, Arm, BearingPart, Cup};
 use std::f64::consts::PI;
 
@@ -1145,7 +1146,26 @@ impl Rng {
         // nominal root radius of a spur gear; helical gears are larger
         let rf = m * (teeth as f64 / 2.0 - 1.25);
         let profile_shift = if self.chance(0.5) { 0.0 } else { self.range(-0.5, 0.8) };
-        GearPart { teeth, profile_shift, face_width: self.width(m), ..self.body(m, rf) }
+        let face_width = self.width(m);
+        GearPart { teeth, profile_shift, face_width, spokes: self.spokes(m, rf), ..self.body(m, rf) }
+    }
+
+    /// Most of the dimensions are automatic, because others often do not fit together.
+    fn spokes(&mut self, m: f64, rf: f64) -> Spokes {
+        let auto = |r: &mut Self, v: f64| if r.chance(0.85) { 0.0 } else { v };
+        let (width, thickness, hub) = (self.range(0.05, 0.4) * rf, self.range(0.5, 6.0) * m, self.range(0.5, 1.5) * rf);
+        let (rim, fillet) = (self.range(0.3, 4.0) * m, self.range(0.1, 2.0) * m);
+        Spokes {
+            enabled: self.chance(0.25),
+            count: self.int(2, 9),
+            width: auto(self, width),
+            thickness: if self.chance(0.3) { 0.0 } else { thickness },
+            position: self.pick(&[SpokePosition::Left, SpokePosition::Center, SpokePosition::Right, SpokePosition::Offset]),
+            offset: self.range(-1.0, 1.0) * m,
+            hub_diameter: auto(self, hub),
+            rim_thickness: auto(self, rim),
+            fillet: auto(self, fillet),
+        }
     }
 
     /// Everything but the teeth; `rf`: root radius.
@@ -1498,8 +1518,11 @@ impl Rng {
 
 /// Area inside a profile, negative for the opening of a ring.
 fn area(p: &Profile) -> f64 {
-    let pts = p.polyline(1e-4);
-    (0..pts.len()).map(|i| (pts[i].x * pts[(i + 1) % pts.len()].y - pts[(i + 1) % pts.len()].x * pts[i].y) / 2.0).sum()
+    area_of(&p.polyline(1e-4))
+}
+
+fn area_of(pts: &[V3]) -> f64 {
+    (0..pts.len()).map(|i| 0.5 * pts[i].cross(pts[(i + 1) % pts.len()]).z).sum()
 }
 
 /// Height of a rack at the distance `u` from the middle of a tooth space in the normal section.
@@ -1677,7 +1700,7 @@ fn expected_volume(p: &Part) -> f64 {
             let holes = bolts.map_or(0.0, |b| b.count as f64 * PI * b.hole * b.hole);
             (PI * outer_radius * outer_radius - area() - holes) * b
         }
-        Features::External { bore, hubs, shafts, set_screw } => {
+        Features::External { bore, hubs, shafts, set_screw, .. } => {
             let mut v = match (g.cam(), g.disc()) {
                 _ if g.bevel().is_some() => bevel_volume(g),
                 _ if matches!(g.kind, Kind::Oval(_)) => PI * g.ra * g.rf * b,
@@ -1698,6 +1721,10 @@ fn expected_volume(p: &Part) -> f64 {
                 }
             }
             v -= bore_volume(bore, ends[1] - ends[0]);
+            if let Some(s) = SpokePlan::of(&p.plan).unwrap() {
+                let spaces: f64 = s.spaces(1e-3 * g.mn).iter().map(|l| area_of(l).abs()).sum();
+                v -= spaces * s.thickness() + PI * (s.outer * s.outer - s.inner * s.inner) * (b - s.thickness());
+            }
             if set_screw.enabled {
                 for (h, on) in hubs.iter().zip([set_screw.side != HubSide::Right, set_screw.side != HubSide::Left]) {
                     if on {

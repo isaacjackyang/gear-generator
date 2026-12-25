@@ -277,7 +277,7 @@ pub struct Messages {
 #[derive(Clone, Debug)]
 pub enum Features {
     /// Hubs and shafts on the left and the right side.
-    External { bore: Bore, hubs: [Hub; 2], shafts: [Vec<ShaftStep>; 2], set_screw: SetScrew },
+    External { bore: Bore, hubs: [Hub; 2], shafts: [Vec<ShaftStep>; 2], set_screw: SetScrew, spokes: Spokes },
     Ring { outer_radius: f64, bolts: Option<HoleCircle> },
     Rack(Bar),
     /// Everything of a flexspline but its teeth.
@@ -768,6 +768,7 @@ pub(crate) fn ext_features(p: &GearPart) -> Features {
         hubs: [p.hub_left.clone(), p.hub_right.clone()],
         shafts: [p.shaft_left.clone(), p.shaft_right.clone()],
         set_screw: p.set_screw.clone(),
+        spokes: p.spokes.clone(),
     }
 }
 

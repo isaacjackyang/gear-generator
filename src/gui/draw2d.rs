@@ -10,6 +10,7 @@ use crate::rack::{space_middle, Bar, RackOutline};
 use crate::render::part_color;
 use crate::oval::Oval;
 use crate::roller_cam::Cam;
+use crate::spokes::SpokePlan;
 use crate::strain_wave::{Bearing, BearingPart};
 use crate::turned::{stacks, Section};
 use crate::worm::{between, thread_line, visible_edges};
@@ -44,6 +45,8 @@ pub struct Outline {
     spots: Vec<Spot>,
     /// Large opening in the middle, and whether one can look through it.
     hole: Option<(Vec<[f32; 2]>, bool)>,
+    /// Spokes, and the spaces between them in the gear's own frame.
+    spokes: Option<(SpokePlan, Vec<Vec<[f32; 2]>>)>,
     /// Whether it is a cam.
     cam: bool,
     /// The left side is seen, not the right one.
@@ -287,8 +290,9 @@ pub fn gear_outlines(plan: &Plan, tol: f64) -> Result<Vec<Outline>, String> {
                 let hole = cup.bend.as_ref().map_or_else(|| circle(cup.inner), |b| around(&b.oval, cup.inner));
                 o.hole = Some((flat(hole), cup.bottom != FlexBottom::Cup));
             }
-            Features::External { bore, hubs, shafts, set_screw } => {
+            Features::External { bore, hubs, shafts, set_screw, .. } => {
                 o.bore = bore.enabled.then(|| bore.clone());
+                o.spokes = SpokePlan::of(pp).ok().flatten().map(|s| (s, s.spaces(tol).into_iter().map(flat).collect()));
                 let [left, right] = [0, 1].map(|i| hubs[i].enabled.then_some(0.5 * hubs[i].diameter as f32));
                 o.hub = left.unwrap_or(0.0).max(right.unwrap_or(0.0));
                 // from the outer end inwards: what is thinner than something before it is hidden
@@ -710,12 +714,22 @@ fn paint_gear(painter: &Painter, o: &Outline, tp: &dyn Fn([f32; 2]) -> Pos2, s: 
             None => round(spot.hole, bg),
         }
     }
+    let (sn, cs) = o.rot.sin_cos();
+    let own = |q: [f32; 2]| tp([o.center[0] + q[0] * cs - q[1] * sn, o.center[1] + q[0] * sn + q[1] * cs]);
+    if let Some((spokes, spaces)) = &o.spokes {
+        if spokes.recessed[!o.from_left as usize] {
+            // what lies deeper on this side is a little lighter
+            painter.circle(cc, spokes.outer as f32 * s, mix(o.color, WHITE, 0.5), stroke);
+            painter.circle(cc, spokes.inner as f32 * s, fill, stroke);
+        }
+        for space in spaces {
+            let pts: Vec<Pos2> = space.iter().map(|q| own(*q)).collect();
+            fill_polygon(painter, &pts, bg);
+            painter.add(Shape::closed_line(pts, stroke));
+        }
+    }
     if let Some(bore) = &o.bore {
-        let (sn, cs) = o.rot.sin_cos();
-        let mut bp: Vec<Pos2> = bore_pts(bore.shape, bore.size as f32)
-            .into_iter()
-            .map(|q| tp([o.center[0] + q[0] * cs - q[1] * sn, o.center[1] + q[0] * sn + q[1] * cs]))
-            .collect();
+        let mut bp: Vec<Pos2> = bore_pts(bore.shape, bore.size as f32).into_iter().map(own).collect();
         if bore.depth > 0.0 && bore.side != from {
             bp.push(bp[0]);
             painter.extend(Shape::dashed_line(&bp, stroke, 4.0, 3.0));
@@ -945,6 +959,23 @@ pub fn paint_end_view(pen: &Pen, rect: Rect, o: &Outline) {
             circle.push(circle[0]);
             p.extend(Shape::dashed_line(&circle, line, 5.0, 3.0));
         }
+    }
+    if let Some((spokes, _)) = &o.spokes {
+        // across the second one, because a set screw lies above the first one
+        let turn = TAU / spokes.count as f64;
+        let at = |x: f64, y: f64| {
+            let q = v2(x, y).rot_z(turn);
+            tp([q.x as f32, q.y as f32])
+        };
+        let (middle, half) = (0.5 * (spokes.inner + spokes.outer), 0.5 * spokes.width);
+        let ends = [at(middle, -half), at(middle, half)];
+        pen.dim("Wa", ends[0], ends[1]);
+        let out = (ends[1] - ends[0]).normalized();
+        pen.sym(ends[1] + out * 11.0, Align2::CENTER_CENTER, "Wa");
+        let corner = at(spokes.outer, 0.0) + (at(spokes.outer, 1.0) - at(spokes.outer, 0.0)).normalized() * -((half + spokes.fillet) as f32 * s);
+        let inwards = (c - corner).normalized();
+        pen.sym(corner + inwards * (spokes.fillet as f32 * s + 6.0) - out * 4.0, Align2::CENTER_CENTER, "R");
+        pen.sym_as(rect.left_top() + vec2(2.0, 8.0), Align2::LEFT_CENTER, "Na", &format!("Na = {}", spokes.count));
     }
     let hub = o.hub * s;
     let r_in = o.bore.as_ref().map_or(0.0, |b| 0.5 * b.size as f32) * s;

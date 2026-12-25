@@ -6,6 +6,7 @@ use crate::calc::GearGeom;
 use crate::geom::{v2, V3};
 use crate::params::*;
 use crate::rack::{space_middle, Bar, RackOutline};
+use crate::spokes::SpokePlan;
 use eframe::egui::{self, pos2, vec2, Align2, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 
 /// Fewest pixels between two edges of a drawing.
@@ -273,6 +274,7 @@ pub struct SectionDims {
     pub bore: Option<Bore>,
     pub screw: Option<(f64, HubSide)>,
     pub chamfer: Chamfer,
+    pub spokes: Option<SpokePlan>,
 }
 
 /// Hubs and shafts of a gear on its left face at 0 and its right face at `length`, and both ends.
@@ -298,7 +300,9 @@ pub fn paint_section(pen: &Pen, rect: Rect, d: &SectionDims, color: [f32; 3]) {
         paint_conical(pen, rect, d, b, color);
         return;
     }
-    let right = if d.hubs[1].is_some() { 66.0 } else { 44.0 };
+    // the middle of a gear with spokes has a diameter of its own
+    let beside = if d.spokes.is_some() { 24.0 } else { 0.0 };
+    let right = beside + if d.hubs[1].is_some() { 66.0 } else { 44.0 };
     let bottom = if is_blind(&d.bore) { 32.0 } else { 4.0 };
     let content = Rect::from_min_max(rect.min + vec2(36.0, 37.0), rect.max - vec2(right, bottom));
 
@@ -316,12 +320,18 @@ pub fn paint_section(pen: &Pen, rect: Rect, d: &SectionDims, color: [f32; 3]) {
     across.extend(blocks.iter().map(|b| (b.r, EDGE)));
     across.extend(d.bore.iter().map(|b| (0.5 * b.size, EDGE)));
     let half = 0.5 * content.height();
+    across.extend(d.spokes.iter().flat_map(|s| [(s.inner, EDGE), (s.outer, LABELLED)]));
     let across = Ruler::new(across, half, half as f64 / r_max);
     let scale = (half as f64 / r_max).max(0.36 * content.width() as f64 / (ends[1] - ends[0]).max(1e-3));
-    let mut along = vec![(0.0, 0.0), (d.b, 40.0)];
+    // the least width is the distance from the edge before it, which can be that of a spoke
+    let thin = d.spokes.is_some_and(|s| s.recessed.contains(&true));
+    let mut along = vec![(0.0, 0.0), (d.b, if thin { EDGE } else { 40.0 })];
     for b in &blocks {
         // the least distance belongs to the right end of a block
         along.extend([(b.z[0], 0.0), (b.z[1], LABELLED)]);
+    }
+    if let Some(s) = d.spokes {
+        along.extend([(s.z[0], EDGE), (s.z[1], LABELLED), (d.b, EDGE)]);
     }
     let along = Ruler::new(along, content.width(), scale);
     let t = Turned { pen, x0: content.center().x - 0.5 * along.len(), yc: content.center().y, along, across, color };
@@ -338,6 +348,15 @@ pub fn paint_section(pen: &Pen, rect: Rect, d: &SectionDims, color: [f32; 3]) {
         // the roots of a throated wheel are higher at its end faces; its teeth cover what is too much
         let root = if let Teeth::Throated(teeth) = &d.teeth { teeth.iter().map(|t| t.2).fold(d.rf, f64::max) } else { d.rf };
         t.cut(t.area([0.0, d.b], [root, -root]), false);
+    }
+    // as usual spokes are drawn above and below the axis, whatever their number is, and not hatched
+    if let Some(s) = &d.spokes {
+        for sgn in [1.0, -1.0] {
+            let r = [sgn * s.inner, sgn * s.outer];
+            for (z, fill) in [([0.0, d.b], pen.bg), (s.z, mix(color, WHITE, 0.8))] {
+                p.rect(t.area(z, r), 0.0, fill, line, egui::StrokeKind::Middle);
+            }
+        }
     }
     // small chamfers are drawn larger to be visible
     let bevel_line = if pen.lit("C") { Stroke::new(3.0, HILITE_INK) } else { line };
@@ -411,6 +430,29 @@ pub fn paint_section(pen: &Pen, rect: Rect, d: &SectionDims, color: [f32; 3]) {
         t.diameter(["D1", "D2"][i], 0.5 * dia, x(outer), x(ends[i]) + 14.0 * away as f32);
     }
     let outside = x(ends[1]) + if d.hubs[1].is_some() { 44.0 } else { 24.0 };
+    if let Some(s) = &d.spokes {
+        t.diameter("Dn", s.inner, x(d.b), outside);
+        let yt = y(-0.5 * (s.inner + s.outer)) + 5.0;
+        pen.dim("Ta", pos2(x(s.z[0]), yt), pos2(x(s.z[1]), yt));
+        pen.sym(pos2(0.5 * (x(s.z[0]) + x(s.z[1])), yt - 2.0), Align2::CENTER_BOTTOM, "Ta");
+        // from the middle of the gear to that of the upper spoke
+        if s.offset(d.b).abs() > 1e-6 {
+            let [middle, own] = [0.5 * (x(0.0) + x(d.b)), 0.5 * (x(s.z[0]) + x(s.z[1]))];
+            let (top, bottom, level) = (y(s.outer), y(s.inner), y(0.5 * (s.inner + s.outer)));
+            for at in [middle, own] {
+                pen.axis(pos2(at, top), pos2(at, bottom));
+            }
+            pen.dim("Oa", pos2(middle, level), pos2(own, level));
+            pen.sym(pos2(0.5 * (middle + own), level - 2.0), Align2::CENTER_BOTTOM, "Oa");
+        }
+        let (from, to, at) = (y(-s.outer), y(-d.rf), x(0.0) - 9.0);
+        for y in [from, to] {
+            pen.thin(pos2(x(0.0) - 2.0, y), pos2(at - 4.0, y));
+        }
+        pen.dim("E", pos2(at, from), pos2(at, to));
+        pen.sym(pos2(at - 5.0, 0.5 * (from + to)), Align2::RIGHT_CENTER, "E");
+    }
+    let outside = outside + beside;
     let outer = match d.teeth {
         _ if d.ring => "Do",
         Teeth::Throated(_) => "De",

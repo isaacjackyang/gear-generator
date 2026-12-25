@@ -13,6 +13,7 @@ use crate::model::{format_note, mesh_tolerance, Format};
 use crate::params::*;
 use crate::rack::Bar;
 use crate::sizing::allowed_ratios;
+use crate::spokes::SpokePlan;
 use crate::teeth::chamfer_limit;
 use crate::turned::wall;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, DragValue, FontId, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
@@ -941,6 +942,58 @@ fn gear_editor(ui: &mut Ui, hl: &mut Hl, g: &mut GearPart, cx: &Context) {
         width_field(ui, hl, &mut g.face_width, cx);
     });
     body_editor(ui, hl, g, cx);
+    let width = if g.face_width > 0.0 { g.face_width } else { cx.face_width };
+    spoke_editor(ui, hl, &mut g.spokes, width, cx);
+}
+
+/// Spokes of an external gear that is `width` thick.
+fn spoke_editor(ui: &mut Ui, hl: &mut Hl, s: &mut Spokes, width: f64, cx: &Context) {
+    let r = ui
+        .checkbox(&mut s.enabled, RichText::new("輪輻").strong())
+        .on_hover_text("把輪轂與輪緣之間挖空，只留下幾支輪輻，可以減輕重量與節省材料");
+    mark(hl, "Na", &r);
+    if !s.enabled {
+        return;
+    }
+    // the dimensions that are settled, missing while there is an error
+    let present = cx.pp.and_then(|p| SpokePlan::of(p).ok().flatten());
+    let of = |v: fn(&SpokePlan) -> f64| present.as_ref().map(v);
+    ui.horizontal(|ui| {
+        field(ui, hl, "Na", "輪輻數量 Na", DragValue::new(&mut s.count).range(limits::SPOKES).speed(0.05));
+    });
+    for (sym, label, v, present, hint) in [
+        ("Wa", "輪輻寬度 Wa", &mut s.width, of(|s| s.width), "由端面看到的寬度。自動：配合輪轂的大小與輪輻的數量"),
+        ("Ta", "輪輻厚度 Ta", &mut s.thickness, of(SpokePlan::thickness), "沿著軸的厚度，比齒輪薄時可以選擇位置。自動：和齒輪一樣厚"),
+        ("Dn", "輪轂直徑 Dn", &mut s.hub_diameter, of(|s| 2.0 * s.inner), "中間實心的部分，要比心軸孔、肩部與軸大"),
+        ("E", "輪緣厚度 E", &mut s.rim_thickness, of(|s| s.rim), "齒根圓到輪輻的厚度。自動：3 × 模數，位置不夠時較薄"),
+        ("R", "輪輻圓角 R", &mut s.fillet, of(|s| s.fillet), "輪輻兩端和輪轂、輪緣相接處的圓角"),
+    ] {
+        ui.horizontal(|ui| auto_field(ui, hl, sym, label, v, present, hint));
+        // the place of spokes that are thinner than the gear
+        if sym != "Ta" || *v == 0.0 {
+            continue;
+        }
+        ui.horizontal(|ui| {
+            ui.label("位置");
+            for (value, name, hint) in [
+                (SpokePosition::Right, "貼上面", "和右面 (+Z) 齊平。齒輪左面朝下平放時，這是上面"),
+                (SpokePosition::Center, "置中", "兩面凹入相同的深度"),
+                (SpokePosition::Left, "貼下面", "和左面 (z = 0) 齊平。齒輪左面朝下平放時，這是下面"),
+                (SpokePosition::Offset, "偏移", "自己輸入從齒寬中央偏移的距離"),
+            ] {
+                let r = ui.radio_value(&mut s.position, value, name).on_hover_text(hint);
+                mark(hl, "Oa", &r);
+            }
+        });
+        if s.position == SpokePosition::Offset {
+            ui.horizontal(|ui| {
+                let most = 0.5 * (width - *v).max(0.0);
+                field(ui, hl, "Oa", "偏移距離 Oa", mm(&mut s.offset, -most..=most, 0.05))
+                    .on_hover_text("從齒寬的中央到輪輻的中央：正的朝上面 (右)，負的朝下面 (左)");
+                ui.weak(format!("±{} mm 以內", round_to(most, 0.001)));
+            });
+        }
+    }
 }
 
 fn worm_editor(ui: &mut Ui, hl: &mut Hl, w: &mut WormPart, module: f64, cx: &Context) {

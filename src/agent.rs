@@ -270,7 +270,8 @@ bevel gears, whose axes intersect, roller_cam: cam with a spiral groove and a di
 drive, strain_wave_lite: harmonic drive with two ordinary ball bearings); 2) edit it (module, face_width, \
 helix_angle / herringbone, hubs, stepped shafts in one piece with a gear (shaft_left, shaft_right: any number of \
 sections with diameter and length, from the gear outwards), bore round/square/hex, through or blind, set screws, \
-chamfer on the left and / or right end face at the tooth tips or along the whole tooth outline). A gear set gets \
+spokes (of external gears; dimensions that are 0 are chosen automatically; thinner ones are centered, flush with the \
+left or the right face, or have an offset), chamfer on the left and / or right end face at the tooth tips or along the whole tooth outline). A gear set gets \
 its size in one of two ways: by teeth (sizing.mode teeth: set teeth and profile_shift of the gears, the center \
 distance follows) or by center distance (sizing.mode center_distance: set center_distance and ratio, then teeth \
 and profile shifts are chosen so that the distance is met exactly; keep_teeth true uses your teeth and adapts \

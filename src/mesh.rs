@@ -166,6 +166,62 @@ fn triangulated(points: Vec<Point2<f64>>, borders: Vec<[usize; 2]>, sorted: bool
     if overlaps || cdt.num_vertices() != count { Err("CDT: overlapping boundary".into()) } else { Ok(cdt) }
 }
 
+/// Steiner points of cylinders with holes: they keep the triangles small so that they hug the surface.
+fn points_between(loops: &[Vec<(f64, f64)>], steiner: f64) -> Vec<(f64, f64)> {
+    let mut steiner_pts: Vec<(f64, f64)> = Vec::new();
+    if steiner > 0.0 {
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &(x, y) in &loops[0] {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        let nx = ((x1 - x0) / steiner).ceil().max(1.0) as usize;
+        let ny = ((y1 - y0) / steiner).ceil().max(1.0) as usize;
+        let hx = (x1 - x0) / nx as f64;
+        let hy = (y1 - y0) / ny as f64;
+        let all: Vec<(f64, f64)> = loops.iter().flatten().cloned().collect();
+        let min_d2 = (0.6 * hx.min(hy)).powi(2);
+        // only rows next to the points of a hole: elsewhere the triangles between the ends of the cylinder run
+        // along it, however long it is
+        let mut rows = BTreeSet::new();
+        let row = |y: f64| ((y - y0) / hy).clamp(1.0, ny as f64) as usize;
+        // or of a notch in one of its ends
+        let notch = loops[0].iter().filter(|p| (p.1 - y0).min(y1 - p.1) > 1e-6 * (y1 - y0));
+        for p in loops[1..].iter().flatten().chain(notch) {
+            rows.extend((row(p.1 - 4.0 * hy)..=row(p.1 + 4.0 * hy)).filter(|iy| *iy < ny));
+        }
+        for ix in 1..nx {
+            for &iy in &rows {
+                let p = (x0 + hx * ix as f64, y0 + hy * iy as f64);
+                if !point_in_poly(p, &loops[0]) {
+                    continue;
+                }
+                if loops[1..].iter().any(|h| point_in_poly(p, h)) {
+                    continue;
+                }
+                if all.iter().any(|q| (q.0 - p.0).powi(2) + (q.1 - p.1).powi(2) < min_d2) {
+                    continue;
+                }
+                steiner_pts.push(p);
+            }
+        }
+    }
+    steiner_pts
+}
+
+/// How many points the mesh of a face needs besides those of its edges.
+pub fn count_between(s: &Solid, f: &Face) -> usize {
+    match f.mesh {
+        FaceMesh::Cyl { steiner, .. } if steiner > 0.0 => {
+            let loops: Vec<_> = f.loops.iter().map(|l| face_frame_2d(f, &s.loop_poly(l))).collect();
+            points_between(&loops, steiner).len()
+        }
+        _ => 0,
+    }
+}
+
 fn mesh_cdt(s: &Solid, f: &Face, steiner: f64) -> Result<FaceTris, String> {
     let mut pts3: Vec<V3> = Vec::new();
     let mut loops2: Vec<Vec<(f64, f64)>> = Vec::new();
@@ -177,46 +233,7 @@ fn mesh_cdt(s: &Solid, f: &Face, steiner: f64) -> Result<FaceTris, String> {
         pts3.extend_from_slice(&poly);
         loops2.push(p2);
     }
-    // Steiner points (cylinders with holes): keep triangles small so they hug the surface.
-    let mut steiner_pts: Vec<(f64, f64)> = Vec::new();
-    if steiner > 0.0 {
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for &(x, y) in &loops2[0] {
-            x0 = x0.min(x);
-            y0 = y0.min(y);
-            x1 = x1.max(x);
-            y1 = y1.max(y);
-        }
-        let nx = ((x1 - x0) / steiner).ceil().max(1.0) as usize;
-        let ny = ((y1 - y0) / steiner).ceil().max(1.0) as usize;
-        let hx = (x1 - x0) / nx as f64;
-        let hy = (y1 - y0) / ny as f64;
-        let all: Vec<(f64, f64)> = loops2.iter().flatten().cloned().collect();
-        let min_d2 = (0.6 * hx.min(hy)).powi(2);
-        // only rows next to a hole: elsewhere the triangles between the ends of the cylinder run
-        // along it, however long it is
-        let mut rows = BTreeSet::new();
-        for hole in &loops2[1..] {
-            let (lo, hi) = hole.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
-            let row = |y: f64| ((y - y0) / hy).clamp(1.0, ny as f64) as usize;
-            rows.extend((row(lo - 4.0 * hy)..=row(hi + 4.0 * hy)).filter(|iy| *iy < ny));
-        }
-        for ix in 1..nx {
-            for &iy in &rows {
-                let p = (x0 + hx * ix as f64, y0 + hy * iy as f64);
-                if !point_in_poly(p, &loops2[0]) {
-                    continue;
-                }
-                if loops2[1..].iter().any(|h| point_in_poly(p, h)) {
-                    continue;
-                }
-                if all.iter().any(|q| (q.0 - p.0).powi(2) + (q.1 - p.1).powi(2) < min_d2) {
-                    continue;
-                }
-                steiner_pts.push(p);
-            }
-        }
-    }
+    let steiner_pts = points_between(&loops2, steiner);
     let all2: Vec<(f64, f64)> = loops2.iter().flatten().cloned().chain(steiner_pts.iter().cloned()).collect();
     // points at the same place count as one, the first of them
     let (mut points, mut handle_to_idx) = (Vec::with_capacity(all2.len()), Vec::with_capacity(all2.len()));
