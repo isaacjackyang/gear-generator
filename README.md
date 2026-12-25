@@ -1,5 +1,7 @@
 # 齒輪產生器 gear-gen
 
+[繁體中文](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 以原生 Rust 寫成的齒輪產生器，可以產生漸開線齒輪、齒條、蝸桿蝸輪、傘齒輪、用滾子傳動的螺旋槽凸輪，以及諧波減速機。在有圖例的視窗裡設定參數，輸出 **STEP**（CAD 用的精確曲面實體）或 **STL**（3D 列印用的網格）。同一支程式也是 MCP 伺服器，AI agent 可以直接使用；另外也有命令列。
 
 ![主視窗](docs/images/gui.png)
